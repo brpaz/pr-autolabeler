@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -22,6 +23,9 @@ type Target struct {
 // applies any --backend/--repo/--pr flags on top, which take precedence.
 func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error) {
 	target := detectFromGitHubActions(getenv)
+	if target.Backend == "" {
+		target = detectFromGitLabCI(getenv)
+	}
 
 	if v := cmd.String("backend"); v != "" {
 		target.Backend = v
@@ -66,6 +70,33 @@ func detectFromGitHubActions(getenv func(string) string) Target {
 	}
 
 	if n, ok := pullRequestNumberFromEvent(getenv("GITHUB_EVENT_PATH")); ok {
+		t.Number = n
+	}
+
+	return t
+}
+
+// detectFromGitLabCI reads the GitLab CI/CD predefined variables set on
+// every merge request pipeline to identify the backend/repo/MR without any
+// flags.
+func detectFromGitLabCI(getenv func(string) string) Target {
+	var t Target
+	if getenv("GITLAB_CI") != "true" {
+		return t
+	}
+	t.Backend = "gitlab"
+
+	repo := getenv("CI_MERGE_REQUEST_PROJECT_PATH")
+	if repo == "" {
+		repo = getenv("CI_PROJECT_PATH")
+	}
+	if repo != "" {
+		if owner, name, ok := strings.Cut(repo, "/"); ok {
+			t.Owner, t.Repo = owner, name
+		}
+	}
+
+	if n, err := strconv.Atoi(getenv("CI_MERGE_REQUEST_IID")); err == nil {
 		t.Number = n
 	}
 
