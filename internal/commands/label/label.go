@@ -12,6 +12,7 @@ import (
 
 	"github.com/brpaz/pr-autolabeler/internal/backend"
 	"github.com/brpaz/pr-autolabeler/internal/backend/github"
+	"github.com/brpaz/pr-autolabeler/internal/backend/gitlab"
 	"github.com/brpaz/pr-autolabeler/internal/config"
 	"github.com/brpaz/pr-autolabeler/internal/rules"
 )
@@ -38,6 +39,8 @@ func newBackend(backendName, token string) (backend.Backend, error) {
 	switch backendName {
 	case "github":
 		return github.New(token), nil
+	case "gitlab":
+		return gitlab.New(token), nil
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", backendName)
 	}
