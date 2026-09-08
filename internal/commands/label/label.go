@@ -1,0 +1,137 @@
+// Package label wires the decision engine and a Backend together into the
+// CLI's default action: label the current PR according to the config.
+package label
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/urfave/cli/v3"
+
+	"github.com/brpaz/pr-autolabeler/internal/backend"
+	"github.com/brpaz/pr-autolabeler/internal/backend/github"
+	"github.com/brpaz/pr-autolabeler/internal/config"
+	"github.com/brpaz/pr-autolabeler/internal/rules"
+)
+
+// Deps are the label command's external dependencies, overridable in tests.
+type Deps struct {
+	Getenv     func(string) string
+	NewBackend func(backendName, token string) (backend.Backend, error)
+	LoadConfig func(path string) (config.Config, error)
+	Stdout     io.Writer
+}
+
+// DefaultDeps wires Deps to the real environment, backends, and filesystem.
+func DefaultDeps() Deps {
+	return Deps{
+		Getenv:     os.Getenv,
+		NewBackend: newBackend,
+		LoadConfig: config.Load,
+		Stdout:     os.Stdout,
+	}
+}
+
+func newBackend(backendName, token string) (backend.Backend, error) {
+	switch backendName {
+	case "github":
+		return github.New(token), nil
+	default:
+		return nil, fmt.Errorf("unsupported backend %q", backendName)
+	}
+}
+
+// Flags are the CLI flags the label command reads.
+func Flags() []cli.Flag {
+	return []cli.Flag{
+		&cli.StringFlag{
+			Name:  "config",
+			Usage: "path to the labeling rules config file",
+			Value: ".pr-autolabeler.yml",
+		},
+		&cli.StringFlag{
+			Name:  "backend",
+			Usage: "git hosting backend: github, gitlab, forgejo, or gitea (auto-detected from CI when omitted)",
+		},
+		&cli.StringFlag{
+			Name:  "repo",
+			Usage: "repository in owner/repo form (auto-detected from CI when omitted)",
+		},
+		&cli.IntFlag{
+			Name:  "pr",
+			Usage: "pull/merge request number (auto-detected from CI when omitted)",
+		},
+		&cli.StringFlag{
+			Name:  "token",
+			Usage: "backend auth token (defaults to the backend-specific token env var)",
+		},
+	}
+}
+
+// NewAction returns the cli.ActionFunc that runs the labeling flow with deps.
+func NewAction(deps Deps) cli.ActionFunc {
+	return func(ctx context.Context, cmd *cli.Command) error {
+		return run(ctx, cmd, deps)
+	}
+}
+
+func run(ctx context.Context, cmd *cli.Command, deps Deps) error {
+	target, err := resolveTarget(cmd, deps.Getenv)
+	if err != nil {
+		return err
+	}
+
+	token, err := resolveToken(target.Backend, deps.Getenv, cmd.String("token"))
+	if err != nil {
+		return err
+	}
+
+	be, err := deps.NewBackend(target.Backend, token)
+	if err != nil {
+		return err
+	}
+
+	cfg, err := deps.LoadConfig(cmd.String("config"))
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	ref := backend.Ref{Owner: target.Owner, Repo: target.Repo, Number: target.Number}
+
+	facts, err := be.PRFacts(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("fetch PR facts: %w", err)
+	}
+
+	current, err := be.CurrentLabels(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("fetch current labels: %w", err)
+	}
+
+	diff, err := rules.Plan(cfg.Rules, facts, current)
+	if err != nil {
+		return fmt.Errorf("evaluate rules: %w", err)
+	}
+
+	if diff.IsEmpty() {
+		fmt.Fprintln(deps.Stdout, "no label changes needed")
+		return nil
+	}
+
+	for _, name := range diff.ToAdd {
+		spec := cfg.Labels[name]
+		l := backend.Label{Name: name, Color: spec.Color, Description: spec.Description}
+		if err := be.EnsureLabel(ctx, ref, l); err != nil {
+			return fmt.Errorf("ensure label %q: %w", name, err)
+		}
+	}
+
+	if err := be.SetLabels(ctx, ref, diff.Apply(current)); err != nil {
+		return fmt.Errorf("set labels: %w", err)
+	}
+
+	fmt.Fprintf(deps.Stdout, "added: %v, removed: %v\n", diff.ToAdd, diff.ToRemove)
+	return nil
+}

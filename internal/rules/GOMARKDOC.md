@@ -13,6 +13,8 @@ Package rules is the backend\-agnostic decision engine: it matches Rules against
 - [func ManagedLabels\(all \[\]Rule\) map\[string\]struct\{\}](<#ManagedLabels>)
 - [type Diff](<#Diff>)
   - [func Plan\(all \[\]Rule, facts PRFacts, currentLabels \[\]string\) \(Diff, error\)](<#Plan>)
+  - [func \(d Diff\) Apply\(current \[\]string\) \[\]string](<#Diff.Apply>)
+  - [func \(d Diff\) IsEmpty\(\) bool](<#Diff.IsEmpty>)
 - [type Match](<#Match>)
   - [func \(m Match\) Matches\(facts PRFacts\) \(bool, error\)](<#Match.Matches>)
 - [type PRFacts](<#PRFacts>)
@@ -48,6 +50,24 @@ func Plan(all []Rule, facts PRFacts, currentLabels []string) (Diff, error)
 ```
 
 Plan evaluates every Rule against facts and diffs the resulting desired label set against currentLabels. Only labels in the Managed Label set \(derived from all\) are ever added or removed; any other current label is left untouched.
+
+<a name="Diff.Apply"></a>
+### func \(Diff\) Apply
+
+```go
+func (d Diff) Apply(current []string) []string
+```
+
+Apply returns the full label set a PR should have once the diff is applied to its current labels: current, minus ToRemove, plus ToAdd.
+
+<a name="Diff.IsEmpty"></a>
+### func \(Diff\) IsEmpty
+
+```go
+func (d Diff) IsEmpty() bool
+```
+
+IsEmpty reports whether the diff has nothing to add or remove.
 
 <a name="Match"></a>
 ## type Match

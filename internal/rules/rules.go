@@ -46,6 +46,41 @@ type Diff struct {
 	ToRemove []string
 }
 
+// IsEmpty reports whether the diff has nothing to add or remove.
+func (d Diff) IsEmpty() bool {
+	return len(d.ToAdd) == 0 && len(d.ToRemove) == 0
+}
+
+// Apply returns the full label set a PR should have once the diff is
+// applied to its current labels: current, minus ToRemove, plus ToAdd.
+func (d Diff) Apply(current []string) []string {
+	remove := make(map[string]struct{}, len(d.ToRemove))
+	for _, label := range d.ToRemove {
+		remove[label] = struct{}{}
+	}
+
+	final := make([]string, 0, len(current)+len(d.ToAdd))
+	seen := make(map[string]struct{}, cap(final))
+	for _, label := range current {
+		if _, dropped := remove[label]; dropped {
+			continue
+		}
+		if _, dup := seen[label]; dup {
+			continue
+		}
+		seen[label] = struct{}{}
+		final = append(final, label)
+	}
+	for _, label := range d.ToAdd {
+		if _, dup := seen[label]; dup {
+			continue
+		}
+		seen[label] = struct{}{}
+		final = append(final, label)
+	}
+	return final
+}
+
 // ManagedLabels returns the set of every label name referenced by any Rule.
 // The tool only ever adds or removes labels in this set.
 func ManagedLabels(all []Rule) map[string]struct{} {

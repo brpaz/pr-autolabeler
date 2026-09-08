@@ -11,7 +11,9 @@ import "github.com/brpaz/pr-autolabeler/internal/commands/root"
 - [Constants](<#constants>)
 - [func New\(opts ...Option\) \*cli.Command](<#New>)
 - [type Option](<#Option>)
+  - [func WithAction\(action func\(context.Context, \*cli.Command\) error\) Option](<#WithAction>)
   - [func WithCommand\(cmd \*cli.Command\) Option](<#WithCommand>)
+  - [func WithFlags\(flags ...cli.Flag\) Option](<#WithFlags>)
   - [func WithVersion\(v string\) Option](<#WithVersion>)
 
 
@@ -43,6 +45,15 @@ Option is a functional option for configuring the root command.
 type Option func(*options)
 ```
 
+<a name="WithAction"></a>
+### func WithAction
+
+```go
+func WithAction(action func(context.Context, *cli.Command) error) Option
+```
+
+WithAction sets the root command's default action, run when no sub\-command is given.
+
 <a name="WithCommand"></a>
 ### func WithCommand
 
@@ -51,6 +62,15 @@ func WithCommand(cmd *cli.Command) Option
 ```
 
 WithCommand appends a single sub\-command to the root command. Call it multiple times to register multiple sub\-commands.
+
+<a name="WithFlags"></a>
+### func WithFlags
+
+```go
+func WithFlags(flags ...cli.Flag) Option
+```
+
+WithFlags appends flags to the root command.
 
 <a name="WithVersion"></a>
 ### func WithVersion

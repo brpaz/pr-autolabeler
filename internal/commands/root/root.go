@@ -1,6 +1,8 @@
 package root
 
 import (
+	"context"
+
 	"github.com/urfave/cli/v3"
 )
 
@@ -13,6 +15,8 @@ const (
 type options struct {
 	version  string
 	commands []*cli.Command
+	flags    []cli.Flag
+	action   cli.ActionFunc
 }
 
 // Option is a functional option for configuring the root command.
@@ -27,6 +31,17 @@ func WithVersion(v string) Option {
 // Call it multiple times to register multiple sub-commands.
 func WithCommand(cmd *cli.Command) Option {
 	return func(o *options) { o.commands = append(o.commands, cmd) }
+}
+
+// WithFlags appends flags to the root command.
+func WithFlags(flags ...cli.Flag) Option {
+	return func(o *options) { o.flags = append(o.flags, flags...) }
+}
+
+// WithAction sets the root command's default action, run when no
+// sub-command is given.
+func WithAction(action func(context.Context, *cli.Command) error) Option {
+	return func(o *options) { o.action = action }
 }
 
 // New returns the root *cli.Command with the supplied options applied.
@@ -44,5 +59,7 @@ func New(opts ...Option) *cli.Command {
 		Usage:                 usage,
 		EnableShellCompletion: true,
 		Commands:              o.commands,
+		Flags:                 o.flags,
+		Action:                o.action,
 	}
 }

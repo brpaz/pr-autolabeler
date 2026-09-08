@@ -126,3 +126,17 @@ func TestManagedLabels(t *testing.T) {
 		assert.True(t, ok, "expected %s to be managed", label)
 	}
 }
+
+func TestDiff_Apply(t *testing.T) {
+	diff := rules.Diff{ToAdd: []string{"area:api"}, ToRemove: []string{"area:docs"}}
+
+	final := diff.Apply([]string{"area:docs", "priority:high"})
+
+	assert.ElementsMatch(t, []string{"priority:high", "area:api"}, final)
+}
+
+func TestDiff_IsEmpty(t *testing.T) {
+	assert.True(t, rules.Diff{}.IsEmpty())
+	assert.False(t, rules.Diff{ToAdd: []string{"area:api"}}.IsEmpty())
+	assert.False(t, rules.Diff{ToRemove: []string{"area:api"}}.IsEmpty())
+}

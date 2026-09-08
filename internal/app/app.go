@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	hellocmd "github.com/brpaz/pr-autolabeler/internal/commands/hello"
+	labelcmd "github.com/brpaz/pr-autolabeler/internal/commands/label"
 	rootcmd "github.com/brpaz/pr-autolabeler/internal/commands/root"
 )
 
@@ -41,7 +41,8 @@ func New(opts ...Option) (*App, error) {
 func (app *App) Run(ctx context.Context, args []string) error {
 	root := rootcmd.New(
 		rootcmd.WithVersion(app.Info.String()),
-		rootcmd.WithCommand(hellocmd.New()),
+		rootcmd.WithFlags(labelcmd.Flags()...),
+		rootcmd.WithAction(labelcmd.NewAction(labelcmd.DefaultDeps())),
 	)
 
 	return root.Run(ctx, args)
