@@ -82,7 +82,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -117,7 +117,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -155,7 +155,7 @@ func TestRun_FlagsOverrideGitHubActionsAutoDetection(t *testing.T) {
 				return ""
 			}
 		},
-		NewBackend: func(name, token string) (backend.Backend, error) {
+		NewBackend: func(name, token, _ string) (backend.Backend, error) {
 			capturedBackendName, capturedToken = name, token
 			return be, nil
 		},
@@ -203,7 +203,7 @@ func TestRun_AutoDetectsFromGitHubActionsEnv(t *testing.T) {
 				return ""
 			}
 		},
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -214,12 +214,128 @@ func TestRun_AutoDetectsFromGitHubActionsEnv(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRun_AutoDetectsFromForgejoActionsEnv(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	eventPath := filepath.Join(t.TempDir(), "event.json")
+	event, err := json.Marshal(map[string]any{
+		"pull_request": map[string]any{"number": 7},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(eventPath, event, 0o644))
+
+	be := &fakeBackend{}
+	var capturedBackendName, capturedBaseURL string
+	deps := label.Deps{
+		Getenv: func(key string) string {
+			switch key {
+			// Forgejo Actions also sets GITHUB_* aliases (including
+			// GITHUB_ACTIONS=true), so this exercises that Forgejo
+			// detection is not shadowed by the GitHub detection path.
+			case "GITHUB_ACTIONS":
+				return "true"
+			case "FORGEJO_ACTIONS":
+				return "true"
+			case "FORGEJO_REPOSITORY":
+				return "acme/widget"
+			case "FORGEJO_EVENT_PATH":
+				return eventPath
+			case "FORGEJO_API_URL":
+				return "https://forge.example.com/api/v1"
+			case "FORGEJO_TOKEN":
+				return "env-token"
+			default:
+				return ""
+			}
+		},
+		NewBackend: func(name, _, baseURL string) (backend.Backend, error) {
+			capturedBackendName, capturedBaseURL = name, baseURL
+			return be, nil
+		},
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	cmd := newTestCommand(deps)
+	err = cmd.Run(context.Background(), []string{"pr-autolabeler", "--config", configPath})
+
+	require.NoError(t, err)
+	assert.Equal(t, "forgejo", capturedBackendName)
+	assert.Equal(t, "https://forge.example.com/api/v1", capturedBaseURL)
+}
+
+func TestRun_BaseURLFlagOverridesForgejoActionsAutoDetection(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	eventPath := filepath.Join(t.TempDir(), "event.json")
+	event, err := json.Marshal(map[string]any{
+		"pull_request": map[string]any{"number": 7},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(eventPath, event, 0o644))
+
+	be := &fakeBackend{}
+	var capturedBaseURL string
+	deps := label.Deps{
+		Getenv: func(key string) string {
+			switch key {
+			case "FORGEJO_ACTIONS":
+				return "true"
+			case "FORGEJO_REPOSITORY":
+				return "acme/widget"
+			case "FORGEJO_EVENT_PATH":
+				return eventPath
+			case "FORGEJO_API_URL":
+				return "https://auto-detected.example.com/api/v1"
+			case "FORGEJO_TOKEN":
+				return "env-token"
+			default:
+				return ""
+			}
+		},
+		NewBackend: func(_, _, baseURL string) (backend.Backend, error) {
+			capturedBaseURL = baseURL
+			return be, nil
+		},
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	cmd := newTestCommand(deps)
+	err = cmd.Run(context.Background(), []string{
+		"pr-autolabeler", "--config", configPath,
+		"--base-url", "https://flag.example.com",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "https://flag.example.com", capturedBaseURL)
+}
+
+func TestRun_ForgejoWithoutBaseURLIsAnError(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	deps := label.Deps{
+		Getenv:     func(string) string { return "" },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	cmd := newTestCommand(deps)
+	err := cmd.Run(context.Background(), []string{
+		"pr-autolabeler", "--config", configPath,
+		"--backend", "forgejo", "--repo", "acme/widget", "--pr", "7", "--token", "tok",
+	})
+
+	assert.ErrorContains(t, err, "base URL")
+}
+
 func TestRun_MissingTargetIsAnError(t *testing.T) {
 	configPath := writeConfig(t, "rules: []")
 
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -235,7 +351,7 @@ func TestRun_MissingTokenIsAnError(t *testing.T) {
 
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -255,7 +371,7 @@ func TestRun_BackendErrorPropagates(t *testing.T) {
 	be := &fakeBackend{factsErr: assert.AnError}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -285,7 +401,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -314,7 +430,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -351,7 +467,7 @@ rules:
 	var stdout bytes.Buffer
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &stdout,
 	}

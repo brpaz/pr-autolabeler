@@ -16,12 +16,23 @@ type Target struct {
 	Owner   string
 	Repo    string
 	Number  int
+	// BaseURL is the git hosting instance's API base URL. It is only
+	// meaningful (and required) for self-hosted backends with no fixed
+	// default, such as Forgejo and Gitea.
+	BaseURL string
 }
 
 // resolveTarget auto-detects a Target from CI environment variables, then
-// applies any --backend/--repo/--pr flags on top, which take precedence.
+// applies any --backend/--repo/--pr/--base-url flags on top, which take
+// precedence.
 func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error) {
-	target := detectFromGitHubActions(getenv)
+	// Forgejo Actions also sets the GITHUB_* variables for GitHub Actions
+	// compatibility (including GITHUB_ACTIONS itself), so the more specific
+	// Forgejo detection must run first and only fall back to GitHub's.
+	target := detectFromForgejoActions(getenv)
+	if target.Backend == "" {
+		target = detectFromGitHubActions(getenv)
+	}
 
 	if v := cmd.String("backend"); v != "" {
 		target.Backend = v
@@ -36,6 +47,9 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	if v := cmd.Int("pr"); v != 0 {
 		target.Number = int(v)
 	}
+	if v := cmd.String("base-url"); v != "" {
+		target.BaseURL = v
+	}
 
 	if target.Backend == "" {
 		return Target{}, errors.New("could not determine backend: set --backend or run in a supported CI environment")
@@ -45,6 +59,9 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	}
 	if target.Number == 0 {
 		return Target{}, errors.New("could not determine PR number: set --pr or run in a supported CI environment")
+	}
+	if target.Backend == "forgejo" && target.BaseURL == "" {
+		return Target{}, errors.New("could not determine forgejo instance base URL: set --base-url or run in Forgejo Actions")
 	}
 	return target, nil
 }
@@ -68,6 +85,36 @@ func detectFromGitHubActions(getenv func(string) string) Target {
 	if n, ok := pullRequestNumberFromEvent(getenv("GITHUB_EVENT_PATH")); ok {
 		t.Number = n
 	}
+
+	return t
+}
+
+// detectFromForgejoActions reads the Forgejo Actions environment variables
+// set on every workflow run, plus the pull_request event payload, to
+// identify the backend/repo/PR/base URL without any flags. Forgejo Actions
+// aims for GitHub Actions compatibility, including the event payload shape,
+// so the same pullRequestNumberFromEvent parsing GitHub uses applies here.
+func detectFromForgejoActions(getenv func(string) string) Target {
+	var t Target
+	if getenv("FORGEJO_ACTIONS") != "true" {
+		return t
+	}
+	t.Backend = "forgejo"
+
+	if repo := getenv("FORGEJO_REPOSITORY"); repo != "" {
+		if owner, name, ok := strings.Cut(repo, "/"); ok {
+			t.Owner, t.Repo = owner, name
+		}
+	}
+
+	if n, ok := pullRequestNumberFromEvent(getenv("FORGEJO_EVENT_PATH")); ok {
+		t.Number = n
+	}
+
+	// FORGEJO_API_URL is the instance's API endpoint, e.g.
+	// "https://code.forgejo.org/api/v1" — already in the form the forgejo
+	// backend client expects.
+	t.BaseURL = getenv("FORGEJO_API_URL")
 
 	return t
 }

@@ -42,8 +42,11 @@ Deps are the label command's external dependencies, overridable in tests.
 
 ```go
 type Deps struct {
-    Getenv     func(string) string
-    NewBackend func(backendName, token string) (backend.Backend, error)
+    Getenv func(string) string
+    // NewBackend builds the Backend for backendName. baseURL is only used
+    // (and required) by self-hosted backends with no fixed default, such as
+    // Forgejo; it is empty for backends that don't need it.
+    NewBackend func(backendName, token, baseURL string) (backend.Backend, error)
     LoadConfig func(path string) (config.Config, error)
     Stdout     io.Writer
 }
@@ -69,6 +72,10 @@ type Target struct {
     Owner   string
     Repo    string
     Number  int
+    // BaseURL is the git hosting instance's API base URL. It is only
+    // meaningful (and required) for self-hosted backends with no fixed
+    // default, such as Forgejo and Gitea.
+    BaseURL string
 }
 ```
 
