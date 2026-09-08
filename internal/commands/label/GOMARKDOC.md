@@ -44,7 +44,10 @@ NewBackend takes baseURL in addition to backendName/token because self\-hosted b
 
 ```go
 type Deps struct {
-    Getenv     func(string) string
+    Getenv func(string) string
+    // NewBackend builds the Backend for backendName. baseURL is only used
+    // (and required) by self-hosted backends with no fixed default, such as
+    // Forgejo and Gitea; it is empty for backends that don't need it.
     NewBackend func(backendName, token, baseURL string) (backend.Backend, error)
     LoadConfig func(path string) (config.Config, error)
     Stdout     io.Writer
@@ -71,8 +74,9 @@ type Target struct {
     Owner   string
     Repo    string
     Number  int
-    // BaseURL is the self-hosted instance's base URL (Gitea, Forgejo).
-    // Backends with a fixed API host (GitHub) leave it empty.
+    // BaseURL is the git hosting instance's base URL. It is only meaningful
+    // (and required) for self-hosted backends with no fixed default, such
+    // as Forgejo and Gitea.
     BaseURL string
 }
 ```

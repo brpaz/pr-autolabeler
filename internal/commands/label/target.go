@@ -17,8 +17,9 @@ type Target struct {
 	Owner   string
 	Repo    string
 	Number  int
-	// BaseURL is the self-hosted instance's base URL (Gitea, Forgejo).
-	// Backends with a fixed API host (GitHub) leave it empty.
+	// BaseURL is the git hosting instance's base URL. It is only meaningful
+	// (and required) for self-hosted backends with no fixed default, such
+	// as Forgejo and Gitea.
 	BaseURL string
 }
 
@@ -29,6 +30,9 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	target := detectFromGitHubActions(getenv)
 	if target.Backend == "" {
 		target = detectFromGiteaActions(getenv)
+	}
+	if target.Backend == "" {
+		target = detectFromForgejoActions(getenv)
 	}
 	if target.Backend == "" {
 		target = detectFromGitLabCI(getenv)
@@ -60,8 +64,8 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	if target.Number == 0 {
 		return Target{}, errors.New("could not determine PR number: set --pr or run in a supported CI environment")
 	}
-	if target.Backend == "gitea" && target.BaseURL == "" {
-		return Target{}, errors.New("could not determine Gitea instance URL: set --base-url or run in a supported CI environment")
+	if (target.Backend == "gitea" || target.Backend == "forgejo") && target.BaseURL == "" {
+		return Target{}, fmt.Errorf("could not determine %s instance base URL: set --base-url or run in a supported CI environment", target.Backend)
 	}
 	return target, nil
 }
@@ -74,10 +78,10 @@ func detectFromGitHubActions(getenv func(string) string) Target {
 	if getenv("GITHUB_ACTIONS") != "true" {
 		return t
 	}
-	// Gitea Actions also sets GITHUB_ACTIONS=true for GitHub Actions
-	// compatibility; GITEA_ACTIONS is the marker unique to a Gitea runner,
-	// so defer to detectFromGiteaActions when it's present.
-	if getenv("GITEA_ACTIONS") == "true" {
+	// Gitea Actions and Forgejo Actions also set GITHUB_ACTIONS=true (and
+	// other GITHUB_* aliases) for GitHub Actions compatibility; their own
+	// markers are more specific, so defer to their detectors when present.
+	if getenv("GITEA_ACTIONS") == "true" || getenv("FORGEJO_ACTIONS") == "true" {
 		return t
 	}
 	t.Backend = "github"
@@ -121,6 +125,36 @@ func detectFromGiteaActions(getenv func(string) string) Target {
 	// GITHUB_SERVER_URL is set by Gitea Actions to the Gitea instance's own
 	// URL (kept under the GITHUB_ prefix for GitHub Actions compatibility).
 	t.BaseURL = getenv("GITHUB_SERVER_URL")
+
+	return t
+}
+
+// detectFromForgejoActions reads the Forgejo Actions environment variables
+// set on every workflow run, plus the pull_request event payload, to
+// identify the backend/repo/PR/base URL without any flags. Forgejo Actions
+// aims for GitHub Actions compatibility, including the event payload shape,
+// so the same pullRequestNumberFromEvent parsing GitHub uses applies here.
+func detectFromForgejoActions(getenv func(string) string) Target {
+	var t Target
+	if getenv("FORGEJO_ACTIONS") != "true" {
+		return t
+	}
+	t.Backend = "forgejo"
+
+	if repo := getenv("FORGEJO_REPOSITORY"); repo != "" {
+		if owner, name, ok := strings.Cut(repo, "/"); ok {
+			t.Owner, t.Repo = owner, name
+		}
+	}
+
+	if n, ok := pullRequestNumberFromEvent(getenv("FORGEJO_EVENT_PATH")); ok {
+		t.Number = n
+	}
+
+	// FORGEJO_API_URL is the instance's API endpoint, e.g.
+	// "https://code.forgejo.org/api/v1" — already in the form the forgejo
+	// backend client expects.
+	t.BaseURL = getenv("FORGEJO_API_URL")
 
 	return t
 }

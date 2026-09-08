@@ -12,6 +12,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/brpaz/pr-autolabeler/internal/backend"
+	"github.com/brpaz/pr-autolabeler/internal/backend/forgejo"
 	"github.com/brpaz/pr-autolabeler/internal/backend/gitea"
 	"github.com/brpaz/pr-autolabeler/internal/backend/github"
 	"github.com/brpaz/pr-autolabeler/internal/backend/gitlab"
@@ -25,7 +26,10 @@ import (
 // self-hosted backends (Gitea, Forgejo) have no fixed API host to default
 // to; backends that don't need it (GitHub) simply ignore the argument.
 type Deps struct {
-	Getenv     func(string) string
+	Getenv func(string) string
+	// NewBackend builds the Backend for backendName. baseURL is only used
+	// (and required) by self-hosted backends with no fixed default, such as
+	// Forgejo and Gitea; it is empty for backends that don't need it.
 	NewBackend func(backendName, token, baseURL string) (backend.Backend, error)
 	LoadConfig func(path string) (config.Config, error)
 	Stdout     io.Writer
@@ -52,6 +56,10 @@ func newBackend(backendName, token, baseURL string) (backend.Backend, error) {
 			return nil, errors.New("gitea backend requires --base-url or a detectable Gitea Actions environment")
 		}
 		return gitea.New(token, baseURL), nil
+	case "forgejo":
+		// resolveTarget already rejects a forgejo target with no base URL,
+		// so baseURL is guaranteed non-empty here.
+		return forgejo.New(baseURL, token), nil
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", backendName)
 	}
@@ -79,7 +87,7 @@ func Flags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:  "base-url",
-			Usage: "Forgejo/Gitea instance base URL, e.g. https://git.example.com — required unless auto-detected from CI",
+			Usage: "Forgejo/Gitea instance base URL, e.g. https://forge.example.com — required unless auto-detected from CI",
 		},
 		&cli.StringFlag{
 			Name:  "token",
