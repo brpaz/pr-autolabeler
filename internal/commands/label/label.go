@@ -67,6 +67,10 @@ func Flags() []cli.Flag {
 			Name:  "token",
 			Usage: "backend auth token (defaults to the backend-specific token env var)",
 		},
+		&cli.BoolFlag{
+			Name:  "dry-run",
+			Usage: "print the planned label changes without calling the backend to apply them",
+		},
 	}
 }
 
@@ -117,6 +121,11 @@ func run(ctx context.Context, cmd *cli.Command, deps Deps) error {
 
 	if diff.IsEmpty() {
 		fmt.Fprintln(deps.Stdout, "no label changes needed")
+		return nil
+	}
+
+	if cmd.Bool("dry-run") {
+		fmt.Fprintf(deps.Stdout, "dry run: would add %v, would remove %v\n", diff.ToAdd, diff.ToRemove)
 		return nil
 	}
 

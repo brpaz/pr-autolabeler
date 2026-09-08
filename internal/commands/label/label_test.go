@@ -25,16 +25,21 @@ type fakeBackend struct {
 	currentLabels []string
 	factsErr      error
 
+	prFactsCalls      int
+	currentLabelCalls int
+
 	ensuredLabels []backend.Label
 	setLabelsCall []string
 	setLabelsErr  error
 }
 
 func (f *fakeBackend) PRFacts(context.Context, backend.Ref) (rules.PRFacts, error) {
+	f.prFactsCalls++
 	return f.facts, f.factsErr
 }
 
 func (f *fakeBackend) CurrentLabels(context.Context, backend.Ref) ([]string, error) {
+	f.currentLabelCalls++
 	return f.currentLabels, nil
 }
 
@@ -293,4 +298,72 @@ rules:
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"area:api"}, be.setLabelsCall)
+}
+
+func TestRun_DryRunSkipsMutatingCalls(t *testing.T) {
+	configPath := writeConfig(t, `
+rules:
+  - match:
+      paths: ["api/**"]
+    labels: ["area:api"]
+`)
+
+	be := &fakeBackend{
+		facts:         rules.PRFacts{ChangedPaths: []string{"api/handler.go"}},
+		currentLabels: []string{"area:docs"},
+	}
+	deps := label.Deps{
+		Getenv:     func(string) string { return "" },
+		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	cmd := newTestCommand(deps)
+	err := cmd.Run(context.Background(), []string{
+		"pr-autolabeler", "--config", configPath,
+		"--backend", "github", "--repo", "acme/widget", "--pr", "7", "--token", "tok",
+		"--dry-run",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, be.prFactsCalls, "dry-run must still fetch PR facts")
+	assert.Equal(t, 1, be.currentLabelCalls, "dry-run must still fetch current labels")
+	assert.Empty(t, be.ensuredLabels, "dry-run must not create labels")
+	assert.Nil(t, be.setLabelsCall, "dry-run must not set labels")
+}
+
+func TestRun_DryRunPrintsPlannedDiff(t *testing.T) {
+	configPath := writeConfig(t, `
+rules:
+  - match:
+      paths: ["api/**"]
+    labels: ["area:api"]
+  - match:
+      paths: ["docs/**"]
+    labels: ["area:docs"]
+`)
+
+	be := &fakeBackend{
+		facts:         rules.PRFacts{ChangedPaths: []string{"api/handler.go"}},
+		currentLabels: []string{"area:docs"},
+	}
+	var stdout bytes.Buffer
+	deps := label.Deps{
+		Getenv:     func(string) string { return "" },
+		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		LoadConfig: config.Load,
+		Stdout:     &stdout,
+	}
+
+	cmd := newTestCommand(deps)
+	err := cmd.Run(context.Background(), []string{
+		"pr-autolabeler", "--config", configPath,
+		"--backend", "github", "--repo", "acme/widget", "--pr", "7", "--token", "tok",
+		"--dry-run",
+	})
+
+	require.NoError(t, err)
+	assert.Contains(t, stdout.String(), "area:api")
+	assert.Contains(t, stdout.String(), "area:docs")
 }
