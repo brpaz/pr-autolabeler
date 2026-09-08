@@ -82,7 +82,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -117,7 +117,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -155,7 +155,7 @@ func TestRun_FlagsOverrideGitHubActionsAutoDetection(t *testing.T) {
 				return ""
 			}
 		},
-		NewBackend: func(name, token string) (backend.Backend, error) {
+		NewBackend: func(name, token, _ string) (backend.Backend, error) {
 			capturedBackendName, capturedToken = name, token
 			return be, nil
 		},
@@ -203,7 +203,7 @@ func TestRun_AutoDetectsFromGitHubActionsEnv(t *testing.T) {
 				return ""
 			}
 		},
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -214,12 +214,78 @@ func TestRun_AutoDetectsFromGitHubActionsEnv(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRun_AutoDetectsFromGiteaActionsEnv(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	eventPath := filepath.Join(t.TempDir(), "event.json")
+	event, err := json.Marshal(map[string]any{
+		"pull_request": map[string]any{"number": 42},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(eventPath, event, 0o644))
+
+	be := &fakeBackend{}
+	var capturedBackendName, capturedBaseURL string
+	deps := label.Deps{
+		Getenv: func(key string) string {
+			switch key {
+			case "GITHUB_ACTIONS":
+				return "true" // Gitea Actions sets this too, for GitHub compatibility
+			case "GITEA_ACTIONS":
+				return "true"
+			case "GITHUB_REPOSITORY":
+				return "acme/widget"
+			case "GITHUB_EVENT_PATH":
+				return eventPath
+			case "GITHUB_SERVER_URL":
+				return "https://git.example.com"
+			case "GITEA_TOKEN":
+				return "env-token"
+			default:
+				return ""
+			}
+		},
+		NewBackend: func(name, _, baseURL string) (backend.Backend, error) {
+			capturedBackendName, capturedBaseURL = name, baseURL
+			return be, nil
+		},
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	cmd := newTestCommand(deps)
+	err = cmd.Run(context.Background(), []string{"pr-autolabeler", "--config", configPath})
+
+	require.NoError(t, err)
+	assert.Equal(t, "gitea", capturedBackendName, "GITEA_ACTIONS must take precedence over the ambiguous GITHUB_ACTIONS")
+	assert.Equal(t, "https://git.example.com", capturedBaseURL)
+}
+
+func TestRun_MissingBaseURLIsAnErrorForGitea(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	deps := label.Deps{
+		Getenv:     func(string) string { return "" },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	cmd := newTestCommand(deps)
+	err := cmd.Run(context.Background(), []string{
+		"pr-autolabeler", "--config", configPath,
+		"--backend", "gitea", "--repo", "acme/widget", "--pr", "7", "--token", "tok",
+	})
+
+	assert.Error(t, err)
+}
+
 func TestRun_MissingTargetIsAnError(t *testing.T) {
 	configPath := writeConfig(t, "rules: []")
 
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -235,7 +301,7 @@ func TestRun_MissingTokenIsAnError(t *testing.T) {
 
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -255,7 +321,7 @@ func TestRun_BackendErrorPropagates(t *testing.T) {
 	be := &fakeBackend{factsErr: assert.AnError}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -285,7 +351,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -314,7 +380,7 @@ rules:
 	}
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &bytes.Buffer{},
 	}
@@ -351,7 +417,7 @@ rules:
 	var stdout bytes.Buffer
 	deps := label.Deps{
 		Getenv:     func(string) string { return "" },
-		NewBackend: func(string, string) (backend.Backend, error) { return be, nil },
+		NewBackend: func(string, string, string) (backend.Backend, error) { return be, nil },
 		LoadConfig: config.Load,
 		Stdout:     &stdout,
 	}

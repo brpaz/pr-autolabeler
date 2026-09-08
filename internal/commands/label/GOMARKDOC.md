@@ -40,10 +40,12 @@ NewAction returns the cli.ActionFunc that runs the labeling flow with deps.
 
 Deps are the label command's external dependencies, overridable in tests.
 
+NewBackend takes baseURL in addition to backendName/token because self\-hosted backends \(Gitea, Forgejo\) have no fixed API host to default to; backends that don't need it \(GitHub\) simply ignore the argument.
+
 ```go
 type Deps struct {
     Getenv     func(string) string
-    NewBackend func(backendName, token string) (backend.Backend, error)
+    NewBackend func(backendName, token, baseURL string) (backend.Backend, error)
     LoadConfig func(path string) (config.Config, error)
     Stdout     io.Writer
 }
@@ -69,6 +71,9 @@ type Target struct {
     Owner   string
     Repo    string
     Number  int
+    // BaseURL is the self-hosted instance's base URL (Gitea, Forgejo).
+    // Backends with a fixed API host (GitHub) leave it empty.
+    BaseURL string
 }
 ```
 
