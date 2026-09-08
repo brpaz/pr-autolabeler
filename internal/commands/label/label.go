@@ -4,6 +4,7 @@ package label
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,15 +12,20 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/brpaz/pr-autolabeler/internal/backend"
+	"github.com/brpaz/pr-autolabeler/internal/backend/gitea"
 	"github.com/brpaz/pr-autolabeler/internal/backend/github"
 	"github.com/brpaz/pr-autolabeler/internal/config"
 	"github.com/brpaz/pr-autolabeler/internal/rules"
 )
 
 // Deps are the label command's external dependencies, overridable in tests.
+//
+// NewBackend takes baseURL in addition to backendName/token because
+// self-hosted backends (Gitea, Forgejo) have no fixed API host to default
+// to; backends that don't need it (GitHub) simply ignore the argument.
 type Deps struct {
 	Getenv     func(string) string
-	NewBackend func(backendName, token string) (backend.Backend, error)
+	NewBackend func(backendName, token, baseURL string) (backend.Backend, error)
 	LoadConfig func(path string) (config.Config, error)
 	Stdout     io.Writer
 }
@@ -34,10 +40,15 @@ func DefaultDeps() Deps {
 	}
 }
 
-func newBackend(backendName, token string) (backend.Backend, error) {
+func newBackend(backendName, token, baseURL string) (backend.Backend, error) {
 	switch backendName {
 	case "github":
 		return github.New(token), nil
+	case "gitea":
+		if baseURL == "" {
+			return nil, errors.New("gitea backend requires --base-url or a detectable Gitea Actions environment")
+		}
+		return gitea.New(token, baseURL), nil
 	default:
 		return nil, fmt.Errorf("unsupported backend %q", backendName)
 	}
@@ -62,6 +73,10 @@ func Flags() []cli.Flag {
 		&cli.IntFlag{
 			Name:  "pr",
 			Usage: "pull/merge request number (auto-detected from CI when omitted)",
+		},
+		&cli.StringFlag{
+			Name:  "base-url",
+			Usage: "Forgejo/Gitea instance base URL, e.g. https://git.example.com — required unless auto-detected from CI",
 		},
 		&cli.StringFlag{
 			Name:  "token",
@@ -92,7 +107,7 @@ func run(ctx context.Context, cmd *cli.Command, deps Deps) error {
 		return err
 	}
 
-	be, err := deps.NewBackend(target.Backend, token)
+	be, err := deps.NewBackend(target.Backend, token, target.BaseURL)
 	if err != nil {
 		return err
 	}

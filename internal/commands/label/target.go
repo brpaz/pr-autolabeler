@@ -16,12 +16,19 @@ type Target struct {
 	Owner   string
 	Repo    string
 	Number  int
+	// BaseURL is the self-hosted instance's base URL (Gitea, Forgejo).
+	// Backends with a fixed API host (GitHub) leave it empty.
+	BaseURL string
 }
 
 // resolveTarget auto-detects a Target from CI environment variables, then
-// applies any --backend/--repo/--pr flags on top, which take precedence.
+// applies any --backend/--repo/--pr/--base-url flags on top, which take
+// precedence.
 func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error) {
 	target := detectFromGitHubActions(getenv)
+	if target.Backend == "" {
+		target = detectFromGiteaActions(getenv)
+	}
 
 	if v := cmd.String("backend"); v != "" {
 		target.Backend = v
@@ -36,6 +43,9 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	if v := cmd.Int("pr"); v != 0 {
 		target.Number = int(v)
 	}
+	if v := cmd.String("base-url"); v != "" {
+		target.BaseURL = v
+	}
 
 	if target.Backend == "" {
 		return Target{}, errors.New("could not determine backend: set --backend or run in a supported CI environment")
@@ -46,6 +56,9 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	if target.Number == 0 {
 		return Target{}, errors.New("could not determine PR number: set --pr or run in a supported CI environment")
 	}
+	if target.Backend == "gitea" && target.BaseURL == "" {
+		return Target{}, errors.New("could not determine Gitea instance URL: set --base-url or run in a supported CI environment")
+	}
 	return target, nil
 }
 
@@ -55,6 +68,12 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 func detectFromGitHubActions(getenv func(string) string) Target {
 	var t Target
 	if getenv("GITHUB_ACTIONS") != "true" {
+		return t
+	}
+	// Gitea Actions also sets GITHUB_ACTIONS=true for GitHub Actions
+	// compatibility; GITEA_ACTIONS is the marker unique to a Gitea runner,
+	// so defer to detectFromGiteaActions when it's present.
+	if getenv("GITEA_ACTIONS") == "true" {
 		return t
 	}
 	t.Backend = "github"
@@ -68,6 +87,36 @@ func detectFromGitHubActions(getenv func(string) string) Target {
 	if n, ok := pullRequestNumberFromEvent(getenv("GITHUB_EVENT_PATH")); ok {
 		t.Number = n
 	}
+
+	return t
+}
+
+// detectFromGiteaActions reads the Gitea Actions environment variables set
+// on every workflow run, plus the pull_request event payload (Gitea Actions
+// mirrors GitHub Actions' event payload shape), to identify the
+// backend/repo/PR/instance URL without any flags. GITEA_ACTIONS is Gitea's
+// own marker, distinct from the GITHUB_ACTIONS=true it also sets for
+// compatibility.
+func detectFromGiteaActions(getenv func(string) string) Target {
+	var t Target
+	if getenv("GITEA_ACTIONS") != "true" {
+		return t
+	}
+	t.Backend = "gitea"
+
+	if repo := getenv("GITHUB_REPOSITORY"); repo != "" {
+		if owner, name, ok := strings.Cut(repo, "/"); ok {
+			t.Owner, t.Repo = owner, name
+		}
+	}
+
+	if n, ok := pullRequestNumberFromEvent(getenv("GITHUB_EVENT_PATH")); ok {
+		t.Number = n
+	}
+
+	// GITHUB_SERVER_URL is set by Gitea Actions to the Gitea instance's own
+	// URL (kept under the GITHUB_ prefix for GitHub Actions compatibility).
+	t.BaseURL = getenv("GITHUB_SERVER_URL")
 
 	return t
 }
