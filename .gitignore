@@ -32,3 +32,6 @@ tmp/
 
 # Log files
 *.log
+
+# Claude Code agent worktrees
+.claude/
