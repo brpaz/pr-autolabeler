@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/urfave/cli/v3"
 
@@ -27,9 +28,9 @@ import (
 // to; backends that don't need it (GitHub) simply ignore the argument.
 type Deps struct {
 	Getenv func(string) string
-	// NewBackend builds the Backend for backendName. baseURL is only used
-	// (and required) by self-hosted backends with no fixed default, such as
-	// Forgejo and Gitea; it is empty for backends that don't need it.
+	// NewBackend builds the Backend for backendName. baseURL is required by
+	// self-hosted backends with no fixed default (Forgejo, Gitea) and, when
+	// non-empty, overrides the default API root for GitHub and GitLab.
 	NewBackend func(backendName, token, baseURL string) (backend.Backend, error)
 	LoadConfig func(path string) (config.Config, error)
 	Stdout     io.Writer
@@ -48,8 +49,14 @@ func DefaultDeps() Deps {
 func newBackend(backendName, token, baseURL string) (backend.Backend, error) {
 	switch backendName {
 	case "github":
+		if baseURL != "" {
+			return github.New(token, github.WithBaseURL(strings.TrimRight(baseURL, "/"))), nil
+		}
 		return github.New(token), nil
 	case "gitlab":
+		if baseURL != "" {
+			return gitlab.New(token, gitlab.WithBaseURL(strings.TrimRight(baseURL, "/"))), nil
+		}
 		return gitlab.New(token), nil
 	case "gitea":
 		if baseURL == "" {
@@ -87,7 +94,7 @@ func Flags() []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:  "base-url",
-			Usage: "Forgejo/Gitea instance base URL, e.g. https://forge.example.com — required unless auto-detected from CI",
+			Usage: "instance URL: required for Forgejo/Gitea (e.g. https://forge.example.com) unless auto-detected from CI; for GitHub Enterprise Server and self-hosted GitLab, the API root",
 		},
 		&cli.StringFlag{
 			Name:  "token",

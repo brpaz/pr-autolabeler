@@ -549,3 +549,99 @@ rules:
 	assert.Contains(t, stdout.String(), "area:api")
 	assert.Contains(t, stdout.String(), "area:docs")
 }
+
+func TestRun_AutoDetectsFromGitLabCIEnv(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	var capturedBackendName, capturedBaseURL string
+	deps := label.Deps{
+		Getenv: func(key string) string {
+			switch key {
+			case "GITLAB_CI":
+				return "true"
+			case "CI_MERGE_REQUEST_PROJECT_PATH":
+				return "group/sub/project"
+			case "CI_MERGE_REQUEST_IID":
+				return "12"
+			case "CI_API_V4_URL":
+				return "https://gitlab.example.com/api/v4"
+			case "GITLAB_TOKEN":
+				return "env-token"
+			default:
+				return ""
+			}
+		},
+		NewBackend: func(name, _, baseURL string) (backend.Backend, error) {
+			capturedBackendName, capturedBaseURL = name, baseURL
+			return &fakeBackend{}, nil
+		},
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	err := newTestCommand(deps).Run(context.Background(), []string{"pr-autolabeler", "--config", configPath})
+
+	require.NoError(t, err)
+	assert.Equal(t, "gitlab", capturedBackendName)
+	assert.Equal(t, "https://gitlab.example.com/api/v4", capturedBaseURL)
+}
+
+func TestRun_GitHubActionsPassesAPIURLForEnterpriseServer(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	var capturedBaseURL string
+	deps := label.Deps{
+		Getenv: func(key string) string {
+			switch key {
+			case "GITHUB_ACTIONS":
+				return "true"
+			case "GITHUB_REPOSITORY":
+				return "acme/widget"
+			case "GITHUB_API_URL":
+				return "https://ghes.example.com/api/v3"
+			case "GITHUB_TOKEN":
+				return "env-token"
+			default:
+				return ""
+			}
+		},
+		NewBackend: func(_, _, baseURL string) (backend.Backend, error) {
+			capturedBaseURL = baseURL
+			return &fakeBackend{}, nil
+		},
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	err := newTestCommand(deps).Run(context.Background(), []string{"pr-autolabeler", "--config", configPath, "--pr", "5"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "https://ghes.example.com/api/v3", capturedBaseURL)
+}
+
+func TestRun_BackendFlagDiscardsDetectedBaseURL(t *testing.T) {
+	configPath := writeConfig(t, "rules: []")
+
+	deps := label.Deps{
+		Getenv: func(key string) string {
+			switch key {
+			case "GITHUB_ACTIONS":
+				return "true"
+			case "GITHUB_API_URL":
+				return "https://api.github.com"
+			default:
+				return ""
+			}
+		},
+		NewBackend: func(string, string, string) (backend.Backend, error) { return &fakeBackend{}, nil },
+		LoadConfig: config.Load,
+		Stdout:     &bytes.Buffer{},
+	}
+
+	err := newTestCommand(deps).Run(context.Background(), []string{
+		"pr-autolabeler", "--config", configPath,
+		"--backend", "forgejo", "--repo", "acme/widget", "--pr", "7", "--token", "tok",
+	})
+
+	assert.Error(t, err, "the GitHub API URL must not be reused as the Forgejo instance URL")
+}

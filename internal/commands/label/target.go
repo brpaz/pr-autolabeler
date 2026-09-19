@@ -17,9 +17,10 @@ type Target struct {
 	Owner   string
 	Repo    string
 	Number  int
-	// BaseURL is the git hosting instance's base URL. It is only meaningful
-	// (and required) for self-hosted backends with no fixed default, such
-	// as Forgejo and Gitea.
+	// BaseURL is the git hosting instance's URL. It is required for
+	// self-hosted backends with no fixed default (Forgejo, Gitea) and
+	// optional for GitHub and GitLab, where it overrides the API root for
+	// GitHub Enterprise Server and self-hosted GitLab.
 	BaseURL string
 }
 
@@ -39,6 +40,10 @@ func resolveTarget(cmd *cli.Command, getenv func(string) string) (Target, error)
 	}
 
 	if v := cmd.String("backend"); v != "" {
+		// A detected base URL belongs to the detected backend only.
+		if v != target.Backend {
+			target.BaseURL = ""
+		}
 		target.Backend = v
 	}
 	if v := cmd.String("repo"); v != "" {
@@ -85,6 +90,10 @@ func detectFromGitHubActions(getenv func(string) string) Target {
 		return t
 	}
 	t.Backend = "github"
+
+	// GITHUB_API_URL points at the GitHub Enterprise Server API root on GHES
+	// and at https://api.github.com on github.com.
+	t.BaseURL = getenv("GITHUB_API_URL")
 
 	if repo := getenv("GITHUB_REPOSITORY"); repo != "" {
 		if owner, name, ok := strings.Cut(repo, "/"); ok {
@@ -168,6 +177,10 @@ func detectFromGitLabCI(getenv func(string) string) Target {
 		return t
 	}
 	t.Backend = "gitlab"
+
+	// CI_API_V4_URL is the API root of the instance running the pipeline, so
+	// self-hosted GitLab works without extra configuration.
+	t.BaseURL = getenv("CI_API_V4_URL")
 
 	repo := getenv("CI_MERGE_REQUEST_PROJECT_PATH")
 	if repo == "" {
