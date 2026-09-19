@@ -140,3 +140,16 @@ func TestDiff_IsEmpty(t *testing.T) {
 	assert.False(t, rules.Diff{ToAdd: []string{"area:api"}}.IsEmpty())
 	assert.False(t, rules.Diff{ToRemove: []string{"area:api"}}.IsEmpty())
 }
+
+func TestPlan_OutputIsSorted(t *testing.T) {
+	all := []rules.Rule{
+		{Match: rules.Match{Title: `.`}, Labels: []string{"c", "a", "b"}},
+		{Match: rules.Match{Title: `never-matches`}, Labels: []string{"z", "y", "x"}},
+	}
+
+	diff, err := rules.Plan(all, rules.PRFacts{Title: "t"}, []string{"z", "x", "y"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b", "c"}, diff.ToAdd)
+	assert.Equal(t, []string{"x", "y", "z"}, diff.ToRemove)
+}

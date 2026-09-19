@@ -6,6 +6,7 @@ package rules
 import (
 	"fmt"
 	"regexp"
+	"slices"
 
 	"github.com/bmatcuk/doublestar/v4"
 )
@@ -181,6 +182,10 @@ func Plan(all []Rule, facts PRFacts, currentLabels []string) (Diff, error) {
 			diff.ToRemove = append(diff.ToRemove, label)
 		}
 	}
+
+	// Map iteration order is random; sort so output and backend calls are stable.
+	slices.Sort(diff.ToAdd)
+	slices.Sort(diff.ToRemove)
 
 	return diff, nil
 }
