@@ -23,7 +23,7 @@ builds:
       - -X main.Version={{ .Version }}
       - -X main.BuildDate={{ .Date }}
       - -X main.Commit={{ .Commit }}
-    main: cmd/main.go
+    main: ./cmd/pr-autolabeler
 
 archives:
   - formats: [tar.gz]

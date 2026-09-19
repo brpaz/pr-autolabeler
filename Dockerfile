@@ -49,13 +49,16 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   go build \
   -a \
   -trimpath \
-  -ldflags="-w -s -X github.com/brpaz/pr-autolabeler/cmd/main.Version=${VERSION} -X github.com/brpaz/pr-autolabeler/cmd/main.BuildDate=${BUILD_DATE} -X github.com/brpaz/pr-autolabeler/cmd/main.Commit=${VCS_REF}" \
-  -o /build/app ./cmd/main.go
+  -ldflags="-w -s -X main.Version=${VERSION} -X main.BuildDate=${BUILD_DATE} -X main.Commit=${VCS_REF}" \
+  -o /build/app ./cmd/pr-autolabeler
 
 # ==============================
 # --- Development Stage ---
 # ==============================
 FROM golang:${GO_VERSION}-alpine${ALPINE_VERSION} AS development
+
+ARG GID=1000
+ARG UID=1000
 
 WORKDIR /app
 
@@ -70,7 +73,7 @@ COPY . .
 
 USER appuser
 
-CMD ["go", "run", "./cmd/main.go"]
+CMD ["go", "run", "./cmd/pr-autolabeler"]
 
 # ==============================
 # --- Production Stage ---
@@ -91,18 +94,15 @@ RUN addgroup -g ${GID} -S appgroup && \
 
 RUN apk --no-cache add ca-certificates curl
 
-COPY --from=builder /build/app /app
-
-RUN chown appuser:appgroup /app && \
-  chmod +x /app
+COPY --from=builder --chmod=755 /build/app /usr/local/bin/pr-autolabeler
 
 USER appuser
 
-LABEL org.opencontainers.image.title="" \
+LABEL org.opencontainers.image.title="pr-autolabeler" \
   org.opencontainers.image.version="${VERSION}" \
   org.opencontainers.image.created="${BUILD_DATE}" \
   org.opencontainers.image.revision="${VCS_REF}" \
   org.opencontainers.image.description="CLI tool that automatically labels pull/merge requests based on config rules, across GitHub, GitLab, Forgejo, and Gitea." \
   org.opencontainers.image.source="https://github.com/brpaz/pr-autolabeler"
 
-ENTRYPOINT ["/app"]
+ENTRYPOINT ["pr-autolabeler"]
