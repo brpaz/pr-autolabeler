@@ -89,3 +89,40 @@ func TestLoad_MissingFileIsAnError(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+func TestLoad_InvalidRuleIsAnError(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+	}{
+		{
+			name: "rule without labels",
+			yaml: "rules:\n  - match:\n      title: \"^feat:\"\n",
+		},
+		{
+			name: "rule without any match field",
+			yaml: "rules:\n  - labels: [\"a\"]\n",
+		},
+		{
+			name: "invalid title regex",
+			yaml: "rules:\n  - match:\n      title: \"(\"\n    labels: [\"a\"]\n",
+		},
+		{
+			name: "invalid branch regex",
+			yaml: "rules:\n  - match:\n      branch: \"[\"\n    labels: [\"a\"]\n",
+		},
+		{
+			name: "invalid glob",
+			yaml: "rules:\n  - match:\n      paths: [\"[abc\"]\n    labels: [\"a\"]\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := config.Load(writeConfig(t, tt.yaml))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "rules[0]")
+		})
+	}
+}

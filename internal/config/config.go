@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"gopkg.in/yaml.v3"
 
 	"github.com/brpaz/pr-autolabeler/internal/rules"
@@ -74,7 +76,10 @@ func Load(path string) (Config, error) {
 	for name, spec := range parsed.Labels {
 		cfg.Labels[name] = LabelSpec(spec)
 	}
-	for _, r := range parsed.Rules {
+	for i, r := range parsed.Rules {
+		if err := validateRule(r); err != nil {
+			return Config{}, fmt.Errorf("invalid config %s: rules[%d]: %w", path, i, err)
+		}
 		cfg.Rules = append(cfg.Rules, rules.Rule{
 			Match: rules.Match{
 				Paths:  r.Match.Paths,
@@ -86,4 +91,27 @@ func Load(path string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// validateRule rejects rules that could never apply or whose patterns would
+// only fail once a PR is being processed.
+func validateRule(r fileRule) error {
+	if len(r.Labels) == 0 {
+		return errors.New("labels must not be empty")
+	}
+	if len(r.Match.Paths) == 0 && r.Match.Title == "" && r.Match.Branch == "" {
+		return errors.New("match must set at least one of paths, title, or branch")
+	}
+	for _, glob := range r.Match.Paths {
+		if !doublestar.ValidatePattern(glob) {
+			return fmt.Errorf("match.paths: invalid glob %q", glob)
+		}
+	}
+	if _, err := regexp.Compile(r.Match.Title); err != nil {
+		return fmt.Errorf("match.title: %w", err)
+	}
+	if _, err := regexp.Compile(r.Match.Branch); err != nil {
+		return fmt.Errorf("match.branch: %w", err)
+	}
+	return nil
 }
