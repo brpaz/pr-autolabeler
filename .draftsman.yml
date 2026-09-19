@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://brpaz.github.io/draftsman/schema/config.schema.json
+
+# Sections are chosen by Conventional Commit type (and scope). First match
+# wins, so scope-specific rules must precede the type-only rule for the same
+# type. Types without a rule are listed under "Other".
+categories:
+  - type: fix
+    scope: security
+    section: 🔐 Security updates
+  - type: fix
+    scope: deps
+    section: 🧩 Dependency Updates
+  - type: chore
+    scope: deps
+    section: 🧩 Dependency Updates
+  - type: build
+    scope: deps
+    section: 🧩 Dependency Updates
+  - type: feat
+    section: 🚀 Features
+  - type: fix
+    section: 🐛 Bug Fixes
+  - type: docs
+    section: 📄 Documentation
+  - type: chore
+    section: ⚠️ Maintenance
+  - type: refactor
+    section: ⚠️ Maintenance
+  - type: style
+    section: ⚠️ Maintenance
+  - type: test
+    section: ⚠️ Maintenance
+  - type: perf
+    section: ⚠️ Maintenance
+
+# No version heading: update-changelog.yml writes the release body into
+# CHANGELOG.md under its own "## <version> - <date>" heading.
+template: |
+  {{range .Packages}}{{if .Name}}# {{.Name}}{{if .SuggestedVersion}} ({{.SuggestedVersion}}){{end}}
+  {{end}}{{range .Sections}}## {{.Name}}
+  {{range .Entries}}- {{if .Breaking}}**💥 BREAKING:** {{end}}{{.Description}}{{if .PR}} ({{if .PR.Link}}[#{{.PR.Number}}]({{.PR.Link}}){{else}}#{{.PR.Number}}{{end}}){{end}} by {{if .AuthorRef}}[@{{.AuthorRef.Login}}]({{.AuthorRef.ProfileURL}}){{else}}{{.Author}}{{end}} ({{if .CommitURL}}[{{.ShortSHA}}]({{.CommitURL}}){{else}}{{.ShortSHA}}{{end}})
+  {{end}}
+  {{end}}{{if .Name}}{{if .CompareURL}}
+  **Full Changelog**: {{.CompareURL}}
+  {{end}}{{else}}{{if $.CompareURL}}
+  **Full Changelog**: {{$.CompareURL}}
+  {{end}}{{end}}
+  {{end}}
+
+footer: false

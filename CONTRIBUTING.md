@@ -179,4 +179,4 @@ All pull requests will be reviewed by at least one other team member. The review
 
 ### Release Process
 
-Releases are created using GitHub Releases. The release process is automated using GitHub Actions and [Release Drafter](https://github.com/release-drafter/release-drafter).
+Releases are created using GitHub Releases. Release notes are drafted automatically on every push to `main` by [draftsman](https://github.com/brpaz/draftsman), which builds the changelog from [Conventional Commit](https://www.conventionalcommits.org/) messages (configured in `.draftsman.yml`). Squash-merge pull requests with a Conventional Commit title so each one becomes a single, correctly categorized entry. Add `[skip changelog]` to a commit message to leave it out of the release notes.
