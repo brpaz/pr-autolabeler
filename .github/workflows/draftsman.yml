@@ -17,7 +17,7 @@ jobs:
         with:
           fetch-depth: 0 # draftsman walks the commit history since the last tag
 
-      - uses: brpaz/draftsman@27db4881575c7a1d7e8016d27c8554c9043e655c # v0.2.3
+      - uses: brpaz/draftsman@c8359ed96a2b991e763bd5f11cf2b5c1353e934c # v0.3.1
         with:
           command: draft
           backend: github
